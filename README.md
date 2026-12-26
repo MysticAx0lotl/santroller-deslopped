@@ -1,4 +1,1 @@
-# The Santroller Platform
-The Santroller platform provides the ability to program micro controllers that emulate various rhythm game controllers for computers and various consoles. This is done using the Santroller Configurator, which can program various microcontrollers to emulate different controllers.
-
-Documentation can be found at https://santroller.tangentmc.net/
+Fork of Santroller based off commit #7835e0d, the last commit that (to my knowledge) did not use AI

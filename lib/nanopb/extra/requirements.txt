@@ -1,2 +1,0 @@
-grpcio-tools
-setuptools >= 84.1.0

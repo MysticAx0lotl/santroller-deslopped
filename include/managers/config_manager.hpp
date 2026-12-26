@@ -1,0 +1,105 @@
+#pragma once
+#include <stdint.h>
+#include "config.pb.h"
+
+class ConfigManager
+{
+public:
+    static ConfigManager& instance()
+    {
+        static ConfigManager manager;
+        return manager;
+    }
+
+    // Console mode management
+    ConsoleMode get_current_mode() const { return m_current_mode; }
+    void set_current_mode(ConsoleMode mode) { m_current_mode = mode; }
+    ConsoleMode get_requested_mode() const { return m_requested_mode; }
+    void request_mode(ConsoleMode mode) { m_requested_mode = mode; }
+    bool has_mode_changed() const { return m_mode_changed; }
+    void set_mode_changed(bool changed) { m_mode_changed = changed; }
+    bool mode_recently_changed(uint32_t now, uint32_t window_ms = 2000) const;
+    void mark_mode_change_time(uint32_t now) { m_time_since_mode = now; }
+    void sync_requested_mode_to_current() { m_current_mode = m_requested_mode; }
+    
+    // Config loading state
+    bool is_working() const { return m_working; }
+    void set_working(bool working) { m_working = working; }
+    // Note that a config write is still making progress
+    void touch_working(uint32_t now)
+    {
+        m_working = true;
+        m_last_work = now;
+    }
+    bool working_stalled(uint32_t now, uint32_t timeout_ms) const { return m_working && now - m_last_work > timeout_ms; }
+    bool has_loaded_any() const { return m_loaded_any; }
+    void set_loaded_any(bool loaded) { m_loaded_any = loaded; }
+    bool has_bluetooth() const { return m_has_bluetooth; }
+    void set_bluetooth_available(bool available) { m_has_bluetooth = available; }
+    bool is_reloading() const { return m_reloading; }
+    void set_reloading(bool reloading) { m_reloading = reloading; }
+    bool should_reinit(uint32_t now) const;
+    void begin_reinit();
+    bool is_full_reload() const { return m_full_reload; }
+    void set_full_reload(bool full_reload) { m_full_reload = full_reload; }
+    bool should_reinitialize_device_stack() const { return m_reinitialize_device_stack; }
+    void request_device_stack_reinit() { m_reinitialize_device_stack = true; }
+    // Restart just the device stack from the main loop, without reloading the config
+    void request_device_stack_restart() { m_restart_device_stack = true; }
+    bool take_device_stack_restart()
+    {
+        bool requested = m_restart_device_stack;
+        m_restart_device_stack = false;
+        return requested;
+    }
+    void finish_reinit(uint32_t now);
+    uint32_t get_reinit_time() const { return m_reinit_time; }
+    void schedule_reinit(uint32_t when) { m_reinit_time = when; }
+    void clear_reinit() { m_reinit_time = 0; }
+    // A profile forces a console mode, but it was skipped as the tool was open
+    bool is_forced_mode_deferred() const { return m_forced_mode_deferred; }
+    void set_forced_mode_deferred(bool deferred) { m_forced_mode_deferred = deferred; }
+    
+    bool has_seen_assignment(uint32_t mask) const { return m_seen_masks & mask; }
+    void mark_seen_assignment(uint32_t mask) { m_seen_masks |= mask; }
+    void clear_seen_masks() { m_seen_masks = 0; }
+    
+    // Clear all state
+    void clear_all();
+
+private:
+    ConfigManager() 
+        : m_current_mode(ModeHid)
+        , m_requested_mode(ModeHid)
+        , m_mode_changed(false)
+        , m_working(false)
+        , m_loaded_any(false)
+        , m_has_bluetooth(false)
+        , m_reloading(false)
+        , m_full_reload(false)
+        , m_reinitialize_device_stack(false)
+        , m_reinit_time(0)
+        , m_time_since_mode(0)
+        , m_seen_masks(0)
+    {}
+    
+    ~ConfigManager() = default;
+    ConfigManager(const ConfigManager&) = delete;
+    ConfigManager& operator=(const ConfigManager&) = delete;
+
+    ConsoleMode m_current_mode;
+    ConsoleMode m_requested_mode;
+    bool m_mode_changed;
+    bool m_working;
+    bool m_loaded_any;
+    bool m_has_bluetooth;
+    bool m_reloading;
+    bool m_full_reload;
+    bool m_reinitialize_device_stack;
+    bool m_restart_device_stack = false;
+    bool m_forced_mode_deferred = false;
+    uint32_t m_last_work = 0;
+    uint32_t m_reinit_time;
+    uint32_t m_time_since_mode;
+    uint32_t m_seen_masks;
+};

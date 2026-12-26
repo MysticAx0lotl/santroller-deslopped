@@ -1,0 +1,67 @@
+#pragma once
+#include "mappings/base_mapping.hpp"
+
+class KeyboardManiaButtonMapping : public ButtonMapping
+{
+public:
+    ~KeyboardManiaButtonMapping() {}
+    KeyboardManiaButtonMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile);
+    void update_keyboardmania(uint8_t *report) override;
+};
+
+class KeyboardManiaAxisMapping : public AxisMapping
+{
+public:
+    ~KeyboardManiaAxisMapping() {}
+    KeyboardManiaAxisMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile);
+    void update_hid(uint8_t *report);
+    void update_wii(uint8_t format, uint8_t *buf);
+    void update_switch(uint8_t *report);
+    void update_ps2(uint8_t *report);
+    void update_ps3(uint8_t *report);
+    void update_ps4(uint8_t *report);
+    void update_ps5(uint8_t *report);
+    void update_xinput(uint8_t *report);
+    void update_ogxbox(uint8_t *report);
+    void update_xboxone(uint8_t *report);
+};
+
+class SDVXButtonMapping : public ButtonMapping
+{
+public:
+    ~SDVXButtonMapping() {}
+    SDVXButtonMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile);
+    void update_hid(uint8_t *report);
+    void update_wii(uint8_t format, uint8_t *buf);
+    void update_switch(uint8_t *report);
+    void update_ps2(uint8_t *report);
+    void update_ps3(uint8_t *report);
+    void update_ps4(uint8_t *report);
+    void update_ps5(uint8_t *report);
+    void update_xinput(uint8_t *report);
+    void update_ogxbox(uint8_t *report);
+    void update_xboxone(uint8_t *report);
+};
+
+class SDVXAxisMapping : public AxisMapping
+{
+public:
+    ~SDVXAxisMapping() {}
+    SDVXAxisMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile);
+    void update_hid(uint8_t *report);
+    void update_wii(uint8_t format, uint8_t *buf);
+    void update_switch(uint8_t *report);
+    void update_ps2(uint8_t *report);
+    void update_ps3(uint8_t *report);
+    void update_ps4(uint8_t *report);
+    void update_ps5(uint8_t *report);
+    void update_xinput(uint8_t *report);
+    void update_ogxbox(uint8_t *report);
+    void update_xboxone(uint8_t *report);
+};
+
+// pop'n, beatmania, GuitarFreaks and DrumMania buttons have no output of their own, they are converted to the equivalent gamepad mapping
+void popn_as_gamepad(proto_Mapping &mapping);
+void beatmania_as_gamepad(proto_Mapping &mapping);
+void guitarfreaks_as_gamepad(proto_Mapping &mapping);
+void drummania_as_gamepad(proto_Mapping &mapping);

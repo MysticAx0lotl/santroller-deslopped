@@ -1,0 +1,57 @@
+syntax = "proto2";
+package proto;
+import "enums.proto";
+import "input_enums.proto";
+
+message SetProfileCommand {
+  required uint32 profileId = 1;
+  optional uint32 instanceId = 2;
+}
+
+message DetectPinCommand {
+  required PinDetectType detectType = 1;
+}
+
+message DetectMidiCommand {
+}
+
+message RebootCommand {
+
+}
+message DisconnectCommand {
+
+}
+message ScanCommand {
+
+}
+message SaveCommand {
+
+}
+// Forget a paired bluetooth controller: drops the connection, the bond and the pairing, and saves that
+message UnpairBluetoothCommand {
+  required int32 id = 1;
+}
+message CrkdCalibrationUpdateCommand {
+  required uint32 id = 1;
+  required CrkdDrumCalibrationType type = 2;
+  required CrkdDrumAxisType axisType = 3;
+  required uint32 val = 4;
+}
+message TestLedCommand {
+  optional uint32 id = 1;
+  optional uint32 durationMs = 2;
+  optional uint32 profileId = 3;
+}
+message Command {
+    oneof command {
+        SetProfileCommand setProfile = 1;
+        DetectPinCommand detectPin = 2;
+        RebootCommand reboot = 3;
+        CrkdCalibrationUpdateCommand crkdDrum = 4;
+        DisconnectCommand disconnect = 5;
+        ScanCommand scan = 6;
+        SaveCommand save = 7;
+        UnpairBluetoothCommand unpairBluetooth = 8;
+        TestLedCommand testLed = 9;
+    }
+}

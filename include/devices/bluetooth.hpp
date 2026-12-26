@@ -1,0 +1,41 @@
+#pragma once
+#include "base.hpp"
+#include "device.pb.h"
+#include "sync_button.hpp"
+class BluetoothDevice : public Device
+{
+public:
+    ~BluetoothDevice();
+    BluetoothDevice(proto_BluetoothDevice device, uint16_t id);
+    void begin();
+    void end(bool full);
+    void rescan(bool first);
+    bool matches_reload_config(const proto_Device &config) const override
+    {
+        return config.which_device == proto_Device_bt_tag &&
+               config.device.bt.has_syncPin == m_device.has_syncPin &&
+               (!m_device.has_syncPin || config.device.bt.syncPin == m_device.syncPin) &&
+               config.device.bt.has_timeoutSec == m_device.has_timeoutSec &&
+               (!m_device.has_timeoutSec || config.device.bt.timeoutSec == m_device.timeoutSec);
+    }
+    void update(bool full_poll, bool send_events);
+    bool using_pin(uint8_t pin);
+    void handle_command(proto_Command command);
+    bool valid()
+    {
+        return false;
+    }
+
+private:
+    void start_discovery();
+    void update_timeout();
+    proto_BluetoothDevice m_device;
+    SyncButton m_sync;
+    bool m_timed_out = false;
+    // the host connection state last sent to the tool, -1 when it still needs sending
+    int8_t m_sent_host_connected = -1;
+};
+
+void bt_discovery_stop();
+void bt_discovery_on_device_found();
+void bt_classic_on_inquiry_complete_empty();

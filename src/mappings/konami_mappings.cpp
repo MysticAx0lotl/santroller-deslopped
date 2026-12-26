@@ -1,0 +1,326 @@
+#include "events.pb.h"
+#include "instance.hpp"
+#include "main.hpp"
+#include "mappings/mapping.hpp"
+#include "tusb.h"
+#include "emulation/usb/usb_descriptors.h"
+#include "protocols/keyboardmania.hpp"
+#include <pb_encode.h>
+#include <stdint.h>
+#include <utils.h>
+
+// L2 and R2 are triggers on gamepads, so buttons on them become trigger axes driven fully by the button
+static void as_gamepad_trigger(proto_Mapping &mapping, GamepadAxisType axis)
+{
+    mapping.mapping.which_mapping = proto_Output_gamepadAxis_tag;
+    mapping.mapping.mapping.gamepadAxis = axis;
+    mapping.has_pressed = true;
+    mapping.pressed = UINT16_MAX;
+    mapping.has_released = true;
+    mapping.released = 0;
+    mapping.has_center = true;
+    mapping.center = 0;
+    mapping.has_min = true;
+    mapping.min = 0;
+    mapping.has_max = true;
+    mapping.max = UINT16_MAX;
+}
+
+// pop'n buttons are just PS buttons on a digital pad, so they are handled as the equivalent
+// gamepad output.
+// https://github.com/PCSX2/pcsx2/blob/master/pcsx2/SIO/Pad/PadPopn.cpp
+void popn_as_gamepad(proto_Mapping &mapping)
+{
+    GamepadButtonType button = Gamepad_A;
+    switch (mapping.mapping.mapping.popnButton)
+    {
+    case PopNMusic_Button1:
+        button = Gamepad_Y;
+        break;
+    case PopNMusic_Button2:
+        button = Gamepad_B;
+        break;
+    case PopNMusic_Button3:
+        button = Gamepad_RightShoulder;
+        break;
+    case PopNMusic_Button4:
+        button = Gamepad_A;
+        break;
+    case PopNMusic_Button5:
+        button = Gamepad_LeftShoulder;
+        break;
+    case PopNMusic_Button6:
+        button = Gamepad_X;
+        break;
+    case PopNMusic_Button7:
+        as_gamepad_trigger(mapping, Gamepad_RightTrigger);
+        return;
+    case PopNMusic_Button9:
+        as_gamepad_trigger(mapping, Gamepad_LeftTrigger);
+        return;
+    case PopNMusic_Button8:
+        button = Gamepad_DpadUp;
+        break;
+    }
+    mapping.mapping.which_mapping = proto_Output_gamepadButton_tag;
+    mapping.mapping.mapping.gamepadButton = button;
+}
+
+// beatmania IIDX controllers are also PS digital pads, so they are handled as the equivalent gamepad output.
+// https://github.com/PCSX2/pcsx2/issues/10176
+void beatmania_as_gamepad(proto_Mapping &mapping)
+{
+    GamepadButtonType button = Gamepad_A;
+    switch (mapping.mapping.mapping.bmButton)
+    {
+    // Button 1 (F, White 1): Square
+    case BeatMania_Button1:
+        button = Gamepad_X;
+        break;
+    // Button 2 (F#, Black 1): L1
+    case BeatMania_Button2:
+        button = Gamepad_LeftShoulder;
+        break;
+    // Button 3 (G, White 2): Cross
+    case BeatMania_Button3:
+        button = Gamepad_A;
+        break;
+    // Button 4 (G#, Black 2): R1
+    case BeatMania_Button4:
+        button = Gamepad_RightShoulder;
+        break;
+    // Button 5 (A, White 3): Circle
+    case BeatMania_Button5:
+        button = Gamepad_B;
+        break;
+    // Button 6 (A#, Black 3): L2
+    case BeatMania_Button6:
+        as_gamepad_trigger(mapping, Gamepad_LeftTrigger);
+        return;
+    // Button 7 (B, White 4): D-Pad Left
+    case BeatMania_Button7:
+        button = Gamepad_DpadLeft;
+        break;
+    // Scratch Clockwise: D-Pad Up
+    case BeatMania_ScratchClockwise:
+        button = Gamepad_DpadUp;
+        break;
+    // Scratch Counterclockwise: D-Pad Down
+    case BeatMania_ScratchCounterClockwise:
+        button = Gamepad_DpadDown;
+        break;
+    // Foot Pedal: R2
+    case BeatMania_Pedal:
+        as_gamepad_trigger(mapping, Gamepad_RightTrigger);
+        return;
+    }
+    mapping.mapping.which_mapping = proto_Output_gamepadButton_tag;
+    mapping.mapping.mapping.gamepadButton = button;
+}
+
+// GuitarFreaks controllers are PS digital pads holding dpad left and right as an identifier,
+// so they are handled as the equivalent gamepad output.
+void guitarfreaks_as_gamepad(proto_Mapping &mapping)
+{
+    GamepadButtonType button = Gamepad_A;
+    switch (mapping.mapping.mapping.gfButton)
+    {
+    // R2
+    case GuitarFreaks_Red:
+        as_gamepad_trigger(mapping, Gamepad_RightTrigger);
+        return;
+    // Circle
+    case GuitarFreaks_Green:
+        button = Gamepad_B;
+        break;
+    // Triangle
+    case GuitarFreaks_Blue:
+        button = Gamepad_Y;
+        break;
+    // L2
+    case GuitarFreaks_Tilt:
+        as_gamepad_trigger(mapping, Gamepad_LeftTrigger);
+        return;
+    // Dpad up, the pick is a single input
+    case GuitarFreaks_Strum:
+        button = Gamepad_DpadUp;
+        break;
+    }
+    mapping.mapping.which_mapping = proto_Output_gamepadButton_tag;
+    mapping.mapping.mapping.gamepadButton = button;
+}
+
+// DrumMania kits are PS digital pads holding dpad left, up and right as an identifier,
+// so they are handled as the equivalent gamepad output.
+void drummania_as_gamepad(proto_Mapping &mapping)
+{
+    GamepadButtonType button = Gamepad_A;
+    switch (mapping.mapping.mapping.dmButton)
+    {
+    // Triangle
+    case DrumMania_HiHat:
+        button = Gamepad_Y;
+        break;
+    // Circle
+    case DrumMania_Snare:
+        button = Gamepad_B;
+        break;
+    // R2
+    case DrumMania_HighTom:
+        as_gamepad_trigger(mapping, Gamepad_RightTrigger);
+        return;
+    // R1
+    case DrumMania_LowTom:
+        button = Gamepad_RightShoulder;
+        break;
+    // Cross
+    case DrumMania_Cymbal:
+        button = Gamepad_A;
+        break;
+    // L2
+    case DrumMania_BassPedal:
+        as_gamepad_trigger(mapping, Gamepad_LeftTrigger);
+        return;
+    }
+    mapping.mapping.which_mapping = proto_Output_gamepadButton_tag;
+    mapping.mapping.mapping.gamepadButton = button;
+}
+
+KeyboardManiaButtonMapping::KeyboardManiaButtonMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : ButtonMapping(mapping, std::move(input), id, profile)
+{
+}
+
+void KeyboardManiaButtonMapping::update_keyboardmania(uint8_t *buf)
+{
+    KeyboardManiaInputReport *report = (KeyboardManiaInputReport *)buf;
+    uint32_t button = m_mapping.mapping.mapping.kbmButton;
+    if (m_last_value && button >= 1 && button <= sizeof(keyboardmania_bits))
+    {
+        report->buttons |= 1u << keyboardmania_bits[button - 1];
+    }
+}
+
+KeyboardManiaAxisMapping::KeyboardManiaAxisMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : AxisMapping(mapping, std::move(input), id, profile, true)
+{
+}
+
+void KeyboardManiaAxisMapping::update_hid(uint8_t *buf)
+{
+}
+void KeyboardManiaAxisMapping::update_wii(uint8_t format, uint8_t *buf)
+{
+}
+void KeyboardManiaAxisMapping::update_switch(uint8_t *buf)
+{
+    // not a thing on switch
+}
+
+void KeyboardManiaAxisMapping::update_ps2(uint8_t *buf)
+{
+    // not a thing, ps2 controller was just hid based
+}
+
+void KeyboardManiaAxisMapping::update_ps3(uint8_t *buf)
+{
+}
+
+void KeyboardManiaAxisMapping::update_ps4(uint8_t *buf)
+{
+    // not a thing on ps4
+}
+
+void KeyboardManiaAxisMapping::update_ps5(uint8_t *buf)
+{
+    // not a thing on ps5
+}
+
+void KeyboardManiaAxisMapping::update_xinput(uint8_t *buf)
+{
+}
+void KeyboardManiaAxisMapping::update_ogxbox(uint8_t *buf)
+{
+}
+void KeyboardManiaAxisMapping::update_xboxone(uint8_t *buf)
+{
+}
+
+SDVXButtonMapping::SDVXButtonMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : ButtonMapping(mapping, std::move(input), id, profile)
+{
+    
+}
+
+void SDVXButtonMapping::update_hid(uint8_t *buf)
+{
+}
+void SDVXButtonMapping::update_wii(uint8_t format, uint8_t *buf)
+{
+}
+void SDVXButtonMapping::update_switch(uint8_t *buf)
+{
+}
+
+void SDVXButtonMapping::update_ps2(uint8_t *buf)
+{
+}
+
+void SDVXButtonMapping::update_ps3(uint8_t *buf)
+{
+}
+
+void SDVXButtonMapping::update_ps4(uint8_t *buf)
+{
+}
+
+void SDVXButtonMapping::update_ps5(uint8_t *buf)
+{
+}
+
+void SDVXButtonMapping::update_xinput(uint8_t *buf)
+{
+}
+void SDVXButtonMapping::update_ogxbox(uint8_t *buf)
+{
+}
+void SDVXButtonMapping::update_xboxone(uint8_t *buf)
+{
+}
+
+SDVXAxisMapping::SDVXAxisMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : AxisMapping(mapping, std::move(input), id, profile, true)
+{
+}
+
+void SDVXAxisMapping::update_hid(uint8_t *buf)
+{
+}
+void SDVXAxisMapping::update_wii(uint8_t format, uint8_t *buf)
+{
+}
+void SDVXAxisMapping::update_switch(uint8_t *buf)
+{
+}
+
+void SDVXAxisMapping::update_ps2(uint8_t *buf)
+{
+}
+
+void SDVXAxisMapping::update_ps3(uint8_t *buf)
+{
+}
+
+void SDVXAxisMapping::update_ps4(uint8_t *buf)
+{
+}
+
+void SDVXAxisMapping::update_ps5(uint8_t *buf)
+{
+}
+
+void SDVXAxisMapping::update_xinput(uint8_t *buf)
+{
+}
+void SDVXAxisMapping::update_ogxbox(uint8_t *buf)
+{
+}
+void SDVXAxisMapping::update_xboxone(uint8_t *buf)
+{
+}

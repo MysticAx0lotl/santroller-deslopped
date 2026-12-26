@@ -1,0 +1,282 @@
+#include "tusb_option.h"
+#include "devices/usb/host/xinput_host.h"
+#include "devices/usb/host/xinput_tick_helpers.h"
+#include "protocols/xinput.hpp"
+#include "class/hid/hid.h"
+#include "host/usbh.h"
+#include "host/usbh_pvt.h"
+#include "emulation/usb/usb_devices.h"
+#include "devices/usb.hpp"
+#include "emulation/usb/hid_device.h"
+#include "config/config.hpp"
+#include "managers/device_manager.hpp"
+#include "utils.h"
+
+
+std::shared_ptr<UsbHostInterface> XInputGamepadHost::open(std::shared_ptr<UsbHostDevice> list, tusb_desc_interface_t const *desc_itf, uint16_t max_len, uint16_t *out_len)
+{
+    TU_VERIFY(TUSB_CLASS_VENDOR_SPECIFIC == desc_itf->bInterfaceClass && desc_itf->bInterfaceSubClass == 0x5D && desc_itf->bInterfaceProtocol == 0x01, nullptr);
+    uint8_t dev_addr = list->dev_addr();
+    uint16_t len = 0;
+    uint8_t const *p_desc = (uint8_t const *)desc_itf;
+
+    auto intf = std::make_shared<XInputGamepadHost>(dev_addr, desc_itf->bInterfaceNumber, list->m_id);
+    len += desc_itf->bLength;
+    p_desc = tu_desc_next(p_desc);
+    XBOX_ID_DESCRIPTOR *x_desc =
+        (XBOX_ID_DESCRIPTOR *)p_desc;
+    len += x_desc->bLength;
+    TU_VERIFY(XINPUT_DESC_TYPE_RESERVED == x_desc->bDescriptorType, nullptr);
+    intf->m_subtype = get_subtype_from_xinput(x_desc->subtype);
+    uint8_t endpoints = desc_itf->bNumEndpoints;
+    while (endpoints--)
+    {
+        p_desc = tu_desc_next(p_desc);
+        tusb_desc_endpoint_t const *desc_ep =
+            (tusb_desc_endpoint_t const *)p_desc;
+        TU_VERIFY(TUSB_DESC_ENDPOINT == desc_ep->bDescriptorType, nullptr);
+        if (desc_ep->bEndpointAddress & 0x80)
+        {
+            intf->m_ep_in = desc_ep->bEndpointAddress;
+            intf->m_ep_in_size = desc_ep->wMaxPacketSize;
+            TU_VERIFY(tuh_edpt_open(dev_addr, desc_ep), nullptr);
+        }
+        else
+        {
+            intf->m_ep_out = desc_ep->bEndpointAddress;
+            intf->m_ep_out_size = desc_ep->wMaxPacketSize;
+            TU_VERIFY(tuh_edpt_open(dev_addr, desc_ep), nullptr);
+        }
+        len += desc_ep->bLength;
+    }
+    if (intf->m_ep_out)
+    {
+        list->host_devices_by_endpoint_out[intf->m_ep_out] = intf;
+    }
+    if (intf->m_ep_in)
+    {
+        list->host_devices_by_endpoint_in[intf->m_ep_in & (~0x80)] = intf;
+    }
+    usb_host_add_assignable_interface(intf);
+    *out_len = len;
+    return intf;
+}
+
+void XInputGamepadHost::set_stagekit_led(uint8_t param, uint8_t command)
+{
+    set_rumble(command, param);
+}
+bool XInputGamepadHost::set_config()
+{
+    UsbHostInterface::set_config();
+    if (m_ep_in)
+    {
+        usbh_edpt_xfer(m_dev_addr, m_ep_in, m_ep_in_buf, m_ep_in_size);
+    }
+    XInputInputCapabilities_t caps;
+    XInputVibrationCapabilities_t caps_vibr;
+    uint32_t serial;
+
+    tusb_control_request_t setup_input_caps = {
+        bmRequestType_bit : {
+            recipient : TUSB_REQ_RCPT_INTERFACE,
+            type : TUSB_REQ_TYPE_VENDOR,
+            direction : TUSB_DIR_IN
+        },
+        bRequest : HID_REQ_CONTROL_GET_REPORT,
+        wValue : INPUT_CAPABILITIES_WVALUE,
+        wIndex : m_interface,
+        wLength : sizeof(XInputInputCapabilities_t)
+    };
+    tusb_control_request_t setup_vibration_caps = {
+        bmRequestType_bit : {
+            recipient : TUSB_REQ_RCPT_INTERFACE,
+            type : TUSB_REQ_TYPE_VENDOR,
+            direction : TUSB_DIR_IN
+        },
+        bRequest : HID_REQ_CONTROL_GET_REPORT,
+        wValue : VIBRATION_CAPABILITIES_WVALUE,
+        wIndex : m_interface,
+        wLength : sizeof(XInputVibrationCapabilities_t)
+    };
+    tusb_control_request_t setup_serial = {
+        bmRequestType_bit : {
+            recipient : TUSB_REQ_RCPT_DEVICE,
+            type : TUSB_REQ_TYPE_VENDOR,
+            direction : TUSB_DIR_IN
+        },
+        bRequest : HID_REQ_CONTROL_GET_REPORT,
+        wValue : SERIAL_NUMBER_WVALUE,
+        wIndex : m_interface,
+        wLength : sizeof(serial)
+    };
+    // request serial, some controllers might expect this
+    send_ctrl_xfer(setup_serial, &serial, nullptr);
+    // request input capabilities, lets us differenciate controllers
+    if (send_ctrl_xfer(setup_input_caps, &caps, nullptr) != 0)
+    {
+        // GHL guitars set no navigation
+        if (m_subtype == GuitarHeroGuitar && caps.flags & XINPUT_FLAGS_NO_NAV)
+        {
+            m_subtype = LiveGuitar;
+        }
+        // GH drums don't set force feedback. Some RB kits (e.g. Mad Catz Portable Drum) don't
+        // either, but GH kits always list the sticks for velocity while those zero them
+        bool zeroed_sticks = !caps.leftThumbX && !caps.leftThumbY && !caps.rightThumbX && !caps.rightThumbY;
+        if (m_subtype == RockBandDrums && (caps.flags & XINPUT_FLAGS_FORCE_FEEDBACK) == 0 && !zeroed_sticks)
+        {
+            m_subtype = GuitarHeroDrums;
+        }
+        m_rb2 = caps.buttons & XINPUT_CAPS_BUTTON_RIGHT_THUMB;
+        if (m_subtype == GuitarHeroGuitar && caps.leftThumbX == 0xFFC0 && caps.rightThumbX == 0xFFC0)
+        {
+            m_wt = true;
+        }
+        // Pro guitars we have to identify by vid+pid
+        if (caps.leftThumbX == HARMONIX_VID)
+        {
+            switch (caps.leftThumbY)
+            {
+            case XBOX_360_MUSTANG_PID:
+            case XBOX_360_MPA_MUSTANG_PID:
+                m_subtype = ProGuitarMustang;
+                break;
+            case XBOX_360_MPA_SQUIER_PID:
+            case XBOX_360_SQUIER_PID:
+                m_subtype = ProGuitarSquier;
+                break;
+            }
+        }
+    }
+    if (m_vid == XBOX_REDOCTANE_VID && m_pid == XBOX_360_WT_KIOSK_PID)
+    {
+        m_wt = true;
+    }
+    // request vibration caps since some devices expect it
+    send_ctrl_xfer(setup_vibration_caps, &caps_vibr, nullptr);
+    return true;
+}
+
+bool XInputGamepadHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes)
+{
+    if (ep_addr == m_ep_out)
+    {
+        m_out_result = result;
+        m_out_done.store(true, std::memory_order_release);
+    }
+    if (ep_addr & 0x80 && result != XFER_RESULT_FAILED)
+    {
+        usbh_edpt_xfer(m_dev_addr, m_ep_in, m_ep_in_buf, m_ep_in_size);
+    }
+    return true;
+}
+
+void XInputGamepadHost::update(bool full_poll, bool send_events)
+{
+    UsbHostInterface::update(full_poll, send_events);
+
+    if (m_out_done.exchange(false, std::memory_order_acquire))
+    {
+        m_out_pending = false;
+        if (m_out_result != XFER_RESULT_SUCCESS)
+        {
+            if (m_pending_player_led)
+                m_player_led_dirty = true;
+            else
+                m_rumble_dirty = true;
+            printf("XInput output failed: dev=%u ep=%u result=%u\r\n",
+                   m_dev_addr, m_ep_out, unsigned(m_out_result));
+        }
+        m_pending_player_led = false;
+    }
+
+    if (!m_ep_out || m_out_pending ||
+        usbh_edpt_busy(m_dev_addr, m_ep_out))
+        return;
+
+    bool send_led = m_player_led_dirty &&
+                    (!m_rumble_dirty || !m_last_output_was_led);
+    if (!m_player_led_dirty && !m_rumble_dirty)
+        return;
+
+    bool submitted = send_led ? send_player_led_report() : send_rumble_report();
+    if (!submitted)
+    {
+        if (!m_out_submit_failed)
+            printf("XInput output submission failed: dev=%u ep=%u\r\n",
+                   m_dev_addr, m_ep_out);
+        m_out_submit_failed = true;
+        return;
+    }
+
+    m_out_submit_failed = false;
+    m_out_pending = true;
+    m_pending_player_led = send_led;
+    m_last_output_was_led = send_led;
+    if (send_led)
+        m_player_led_dirty = false;
+    else
+        m_rumble_dirty = false;
+}
+
+bool XInputGamepadHost::tick_digital(proto_Output &type)
+{
+    return xinput_tick_digital_impl(m_ep_in_buf, m_subtype, type, m_wt, m_rb2);
+}
+uint16_t XInputGamepadHost::tick_analog(proto_Output &type)
+{
+    return xinput_tick_analog_impl(m_ep_in_buf, m_subtype, type, m_rb2);
+}
+uint16_t XInputGamepadHost::tick_button_pressure(proto_Output &type)
+{
+    return xinput_tick_button_pressure_impl(m_ep_in_buf, m_subtype, type, m_wt, m_rb2);
+}
+
+void XInputGamepadHost::set_rumble(uint8_t left, uint8_t right)
+{
+    if (m_rumble_left == left && m_rumble_right == right)
+        return;
+    m_rumble_left = left;
+    m_rumble_right = right;
+    m_rumble_dirty = true;
+}
+
+bool XInputGamepadHost::send_rumble_report()
+{
+    XInputRumbleReport_t report = {0x00, 0x08, 0x00, m_rumble_left, m_rumble_right, {0, 0, 0}};
+    if (m_subtype == DjHeroTurntable)
+    {
+        report.leftRumble = m_euphoria ? 0xFF : 0x00;
+    }
+    memcpy(m_ep_out_buf, &report, sizeof(report));
+    return send_intr_xfer(m_ep_out, m_ep_out_buf, sizeof(report));
+}
+
+void XInputGamepadHost::set_player_led(uint8_t player)
+{
+    if (player < 1 || player > 4)
+        return;
+    uint8_t led = static_cast<uint8_t>(player + 1);
+    if (m_player_led == led)
+        return;
+    m_player_led = led;
+    m_player_led_dirty = true;
+}
+
+bool XInputGamepadHost::send_player_led_report()
+{
+    XInputLEDReport_t report = {0x01, 0x03, m_player_led};
+    memcpy(m_ep_out_buf, &report, sizeof(report));
+    return send_intr_xfer(m_ep_out, m_ep_out_buf, sizeof(report));
+}
+
+void XInputGamepadHost::set_euphoria_led(bool state)
+{
+    if (m_euphoria == state)
+        return;
+    m_euphoria = state;
+    if (m_subtype == DjHeroTurntable)
+    {
+        m_rumble_dirty = true;
+    }
+}

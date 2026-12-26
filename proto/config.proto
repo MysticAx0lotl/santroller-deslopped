@@ -1,0 +1,355 @@
+syntax = "proto2";
+package proto;
+
+import "input.proto";
+import "enums.proto";
+import "device.proto";
+
+message ProfileOpts {
+  required uint32 uid = 1; 
+  required FaceButtonMappingMode faceButtonMappingMode = 2;
+  required string name = 5;
+  required SubType deviceToEmulate = 6;
+  optional bool xinputOnWindows = 10;
+  optional bool invertYAxisHid = 11;
+  optional bool ps4OrPs5Mode = 12;
+  optional bool supportsSlider = 13;
+  optional bool cymbalGlitchFix = 14;
+  // 0: slots numbered by position in each assignment list, 1: per kind in each list,
+  // 2: per kind and subtype across the whole profile
+  optional uint32 deviceSlotIdVersion = 15;
+  // Guitars only: queue fret / strum changes and present each one for at least
+  // dequeueInterval100us, so a game polling at a fixed rate sees every transition.
+  optional bool queueInputs = 16;
+  optional uint32 dequeueInterval100us = 17;
+  // Turntables only: in XInput mode on a PC, send table velocities across the full axis
+  // instead of the 360's tiny -64 to +64, which XInput's default deadzones swallow.
+  optional bool fullRangeTurntableOnPc = 18;
+  // Jump to PS3 mode when RPCS3 probes the controller, so it can use USB passthrough.
+  // Defaults to on when unset, and only applies to the controller types passthrough supports.
+  optional bool ps3OnRpcs3 = 19;
+  // Disconnect bluetooth controllers using this profile when its USB connection is suspended
+  // (eg the PC going to sleep), so they turn off instead of running their batteries down
+  optional bool disconnectBluetoothOnSuspend = 20;
+  // 5-fret guitars only: on Xbox One / Series and PS4 / 5, send Select as D-pad Left instead,
+  // which Rock Band 4 and Fortnite Festival can use to activate star power
+  optional bool selectToDpadLeft = 21;
+  // Guitars only: strum up and down share one debounce window, so a strum is ignored while
+  // the other direction is still held or debouncing. The config tool keeps both strums'
+  // debounce times the same while this is on.
+  optional bool combinedStrumDebounce = 22;
+}
+
+message Profile {
+  required ProfileOpts opts = 1;
+  repeated ProfileAssignment assignments = 3;
+  repeated Mapping mappings = 4;
+  repeated Led leds = 9;
+}
+message InputLedMapping {
+  required Input input = 1;
+  optional int32 min = 2;
+  optional int32 max = 3;
+  optional ReactiveRgbPatternType pattern = 4;
+}
+message PatternLedMapping {
+  required RgbPatternType pattern = 1;
+  required int32 speed = 2;
+  required int32 brightness = 3;
+}
+message StaticLedMapping {
+
+}
+message RumbleLedMapping {
+  required LedRumbleType type = 1;
+}
+message EuphoriaLedMapping {
+
+}
+message StageKitLedMapping {
+  required StageKitLedType type = 1;
+  required uint32 index = 2;
+  required StageKitIndexMappingMode indexMappingMode = 3;
+}
+message PlaystationLedMapping {
+
+}
+message PlayerLedMapping {
+  required int32 playerId = 1;
+}
+message KeyboardLedMapping {
+  required KeyboardLedType type = 1;
+}
+message GameFeedbackLedMapping {
+  required GameFeedbackLedType type = 1;
+  // The multiplier for FeedbackMultiplier, or the note for FeedbackNoteHit
+  optional uint32 value = 2;
+}
+message StatusLedMapping {
+  required StatusLedType type = 1;
+  // For StatusConsoleMode
+  optional ConsoleMode mode = 2;
+}
+message RGBLedDevice {
+  required int32 deviceId = 1;
+  required int32 startR = 2;
+  required int32 startG = 3;
+  required int32 startB = 4;
+  required int32 startW = 5;
+  required int32 endR = 6;
+  required int32 endG = 7;
+  required int32 endB = 8;
+  required int32 endW = 9;
+  repeated uint32 activeLed = 10;
+  required bool hasStart = 11;
+}
+message DMXLedDevice {
+  required int32 deviceId = 1;
+  required int32 channel = 2;
+}
+message GpioLedDevice {
+  required int32 pin = 1;
+  required bool analog = 3;
+  optional bool inverted = 4;
+}
+message VTechGuitarIOExpanderLedDevice {
+  required int32 deviceId = 1;
+  required int32 activeLed = 2;
+}
+// A GPIO on an MPR121 (electrodes 4 to 11)
+message MPR121LedDevice {
+  required int32 deviceId = 1;
+  required int32 pin = 2;
+}
+message STP16CPCLedDevice {
+  required int32 deviceId = 1;
+  repeated int32 activeLed = 2;
+}
+message LedDevice {
+  oneof device {
+    RGBLedDevice rgb = 4;
+    GpioLedDevice gpio = 5;
+    STP16CPCLedDevice stp16 = 6;
+    VTechGuitarIOExpanderLedDevice vtechExpander = 7;
+    DMXLedDevice dmx = 8;
+    MPR121LedDevice mpr121 = 9;
+  }
+}
+message LedMapping {
+  oneof led {
+    InputLedMapping inputMapping = 1;
+    PatternLedMapping patternMapping = 2;
+    StaticLedMapping staticMapping = 3;
+    RumbleLedMapping rumbleMapping = 4;
+    EuphoriaLedMapping euphoriaMapping = 5;
+    StageKitLedMapping stageKitMapping = 6;
+    PlaystationLedMapping playstationMapping = 7;
+    PlayerLedMapping playerMapping = 8;
+    KeyboardLedMapping keyboardMapping = 9;
+    GameFeedbackLedMapping gameFeedbackMapping = 10;
+    StatusLedMapping statusMapping = 11;
+  }
+}
+message Led {
+    required LedDevice device = 1;
+    required LedMapping mapping = 2;
+}
+
+message SpecificUsbDevice {
+  required uint32 vid = 1;
+  required uint32 pid = 2;
+  // The type of device expected, which numbers its slot with the other slots of that type
+  optional SubType subtype = 3;
+}
+
+message UsbDeviceAssignment {
+  optional ConsoleType consoleType = 1;
+  optional ConsoleMode forcedType = 2;
+  optional bool xinputOnWindows = 3;
+  optional bool ps4OrPs5Mode = 4;
+}
+message SpecificBluetoothDevice {
+  required uint32 vid = 1;
+  required uint32 pid = 2;
+  // The type of device expected, which numbers its slot with the other slots of that type
+  optional SubType subtype = 3;
+}
+
+message WiimoteAssignment {
+
+}
+message PSXAssignment {
+
+}
+message JoybusAssignment {
+
+}
+message SNESAssignment {
+
+}
+
+message ProfileAssignmentInfo {
+  oneof assignment {
+    UsbDeviceAssignment consoleType = 4;
+    WiiExtType wiiExt = 5;
+    PS2ControllerType ps2Cnt = 6;
+    SubType usbType = 7;
+    SpecificUsbDevice usbDevice = 8;
+    InputActivationTrigger input = 10; // Input at startup
+    InputActivationTrigger inputAnyTime = 11; // Input at any time
+    uint32 midiChannel = 13;
+    BluetoothMode bluetooth = 14;
+    WiimoteAssignment wiiEmulation = 16;
+    PSXAssignment ps2Emulation = 17;
+    SpecificBluetoothDevice bluetoothDevice = 15;
+    SubType bluetoothType = 18;
+    JoybusAssignment joybusEmulation = 19;
+    SNESAssignment snesEmulation = 20;
+    // A Pro Guitar seen over MIDI, ProGuitarMustang or ProGuitarSquier
+    SubType midiProGuitar = 21;
+  }
+  reserved 12;
+}
+
+message ProfileAssignment {
+  repeated ProfileAssignmentInfo assignments = 1;
+}
+message GuiDevice {
+  required string label = 1;
+  required int32 pin = 2;
+  optional bool showToCustomer = 3;
+}
+message GuiLed {
+  required string label = 1;
+  required int32 deviceid = 2;
+  repeated uint32 activeLed = 3;
+  optional bool showToCustomer = 4;
+}
+message GuiMultiplexerDevice {
+  required string label = 1;
+  required int32 deviceid = 2;
+  required uint32 channel = 3;
+  optional bool showToCustomer = 4;
+}
+message GuiMatrixDevice {
+  required string label = 1;
+  required int32 deviceid = 2;
+  required uint32 inputPin = 3;
+  required uint32 outputPin = 4;
+  optional bool showToCustomer = 5;
+}
+message GuiSwitchNetworkDevice {
+  required string label = 1;
+  required int32 deviceid = 2;
+  required uint32 pin = 3;
+  required uint32 otherPin = 4;
+  optional bool showToCustomer = 5;
+}
+message SellerConfig {
+  required bytes logo = 1;
+  required string name = 2;
+}
+message GuiConfig {
+  required int32 deviceid = 1;
+  oneof config {
+    GuiDevice label = 2;
+    SellerConfig seller = 3;
+    GuiLed ledLabel = 4;
+    GuiMultiplexerDevice multiplexerLabel = 5;
+    GuiMatrixDevice matrixLabel = 6;
+    GuiSwitchNetworkDevice switchNetworkLabel = 7;
+  }
+}
+
+message PeripheralBootConfig {
+  required I2CDevice i2c = 1;
+  required int32 idPin = 2;
+}
+
+// Timeouts are measured from the last time a button changed state
+message InactivityConfig {
+  // Go to sleep after this many seconds without input, while not connected over USB (0 disables).
+  // Pressing the button on wakePin wakes the controller back up, so sleep needs a wakePin.
+  optional uint32 sleepTimeoutSec = 1;
+  optional int32 wakePin = 2;
+  // Wake on a rising edge instead of a falling one
+  optional bool wakeActiveHigh = 3;
+  // Turn the LEDs off after this many seconds without input (0 disables)
+  optional uint32 ledTimeoutSec = 4;
+}
+
+message Config {
+  repeated Device devices = 2;
+  repeated Profile profiles = 3;
+  repeated GuiConfig guiConfig = 4;
+  optional bool syncCalibrations = 5;
+  optional PeripheralBootConfig peripheralBoot = 6;
+  optional InactivityConfig inactivity = 7;
+}
+
+message ConfigInfo {
+  required int32 dataSize = 1;
+  required int32 dataCrc = 2;
+  required int32 mainSize = 3;
+  required int32 auxSize = 4;
+  required int32 magic = 5;
+  optional bool missingStaticFirmware = 6;
+  optional bool needsUf2Update = 7;
+  // Send firmware uploads as output reports, with a ReportIdUpdateFirmware feature report after each
+  // 4096 byte block to wait for it and check it arrived. Only set over bluetooth.
+  optional bool streamedFirmwareUpload = 8;
+}
+
+message GetActiveProfiles {
+  repeated int32 profiles = 1;
+}
+
+message GetVersion {
+  required string version = 1;
+}
+
+message GetType {
+  required string type = 1;
+}
+message FirmwareUpdate {
+  required int32 firmwareSize = 1;
+  required int32 offset = 2;
+  required int32 chunkOffset = 3;
+  required int32 chunkSize = 4;
+  optional uint32 deviceId = 5;
+}
+message CyclingInputState {
+  required int32 id = 1;
+  required int32 state = 2;
+}
+
+message ToggleInputState {
+  required int32 id = 1;
+  required bool state = 2;
+}
+
+message BluetoothPairingState {
+  required int32 id = 1;
+  required bytes macAddress = 2;
+  required string name = 3;
+  required bool ble = 4;
+  optional SubType subtype = 5;
+  optional BtControllerType controllerType = 6;
+  optional uint32 vid = 7;
+  optional uint32 pid = 8;
+  optional bytes linkKey = 9;
+}
+
+message BluetoothTlvEntry {
+  required uint32 tag = 1;
+  required bytes value = 2;
+}
+
+message AuxConfigBlock {
+  repeated CyclingInputState states = 1;
+  repeated ToggleInputState toggleStates = 2;
+  repeated BluetoothPairingState bluetoothStates = 3;
+  repeated BluetoothTlvEntry tlvEntries = 4;
+  // Guitar Hero Arcade: the cabinet side the guitar was last told it is on (1 left, 2 right)
+  optional uint32 ghArcadeSide = 5;
+}
